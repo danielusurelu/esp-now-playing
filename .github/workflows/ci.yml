@@ -1,0 +1,23 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Byte-compile the agent and the firmware
+        run: python -m compileall -q agent esp32
+      - name: Check the repo has no stray absolute paths
+        run: |
+          if grep -rnE 'D:\\\\|C:\\\\Users' --include='*.py' --include='*.md' . | grep -v '^./.git/'; then
+            echo "absolute local paths found"; exit 1
+          fi
+          echo "clean"

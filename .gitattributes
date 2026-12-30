@@ -1,0 +1,5 @@
+# normalise line endings: the MicroPython files are deployed as-is
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary

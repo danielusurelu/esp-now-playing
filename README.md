@@ -29,6 +29,17 @@ YouTube, VLC, browser tabs — because it reads the OS, not the streaming servic
 
 The panel is the serial endpoint; **all decoding happens on the PC**.
 
+## Requirements
+
+| | |
+|---|---|
+| PC | Windows 10/11 (uses WinRT/SMTC), Python **3.12**, [uv](https://docs.astral.sh/uv/) |
+| Board | Heltec WiFi Kit 32 v2 running MicroPython 1.29, flashed once |
+| Tools | `mpremote` (`uv tool install mpremote`) for uploading the firmware |
+
+`uv` fetches Python 3.12 and the dependencies on first run — nothing to install
+by hand. The board needs no libraries beyond the three files in `esp32/`.
+
 ## Run
 
 ```
@@ -46,7 +57,7 @@ panel shows `STALE` within 5 s instead of freezing silently.
 | `--seconds 30` | stop after 30 s |
 | `--port` | serial port; default auto-detects the CP210x by USB ID |
 
-Requires Python **3.12** — `winsdk` has no wheels for 3.14. `uv` fetches it.
+Python is pinned to **3.12** because `winsdk` has no wheels for 3.14.
 
 ## How it works
 
@@ -113,6 +124,12 @@ how everything here was verified without a camera.
 
 **Not verified:** the button (needs a physical press) and the "nothing playing"
 branch — no idle moment during testing.
+
+## Licence
+
+MIT — see [`LICENSE`](LICENSE). The 5×7 font in `esp32/font5x7.py` is derived
+from Adafruit-GFX's `glcdfont.c` and carries its own BSD-2-Clause notice, kept in
+[`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md).
 
 ## Gotchas found while building this
 
