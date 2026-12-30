@@ -2,11 +2,8 @@
 __pycache__/
 *.pyc
 
-# captured artifacts (docs/ is kept)
-panel.png
-panel_live*.png
-panel_stale.png
+# captured artifacts at the repo root (docs/ is kept)
+/panel.png
+/panel_live*.png
+/panel_stale.png
 *.log
-
-# esp32 / micropython
-boot.py.bak
