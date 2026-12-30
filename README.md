@@ -1,55 +1,81 @@
 # Now-playing panel — Heltec WiFi Kit 32 v2
 
-Shows what Windows is playing: 64×64 dithered cover on the left, title/artist
-and a progress bar on the right. Works for Spotify, YouTube, VLC, browser tabs —
-anything that publishes a Windows media session (SMTC), not just Spotify.
+A 128×64 OLED that shows what the computer is playing: dithered album cover on
+the left, title and artist on the right, a live progress bar and elapsed time.
+
+Works with **any** app that publishes a Windows media session (SMTC) — Spotify,
+YouTube, VLC, browser tabs — because it reads the OS, not the streaming service.
 
 ```
-┌────────────┬──────────────────┐
-│            │ Lunar Dust       │
-│   64x64    │ >Aural           │
-│   cover    │ Imbalance        │
-│            │ ▓▓▓▓▓▓░░░░░      │
-└────────────┴──────────────────┘
+┌────────────────┬──────────────┐
+│                │ Chan Chan    │
+│  64x64 cover   │ >Buena       │
+│   (dithered)   │ Vista        │
+│                │ ▓▓░░░░░░░░░░ │
+│                │ 0:24         │
+└────────────────┴──────────────┘
 ```
 
 ![panel](docs/panel.png)
 
+## Hardware
+
+| Part | Notes |
+|---|---|
+| Heltec WiFi Kit 32 v2 | ESP32-D0WDQ6, 4 MB flash, CP210x UART |
+| OLED | onboard SSD1306 128×64, I²C `0x3C`, SDA=GPIO4, SCL=GPIO15, RST=GPIO16 |
+| Button | GPIO0 (the `PRG` button), tap / double-tap / hold |
+| Link | USB cable — power and data, no WiFi, no pairing, no extra modules |
+
+The panel is the serial endpoint; **all decoding happens on the PC**.
+
 ## Run
 
 ```
-cd D:\PROJECTS\esp32-music
 uv run --python 3.12 --with winsdk --with pillow --with pyserial python agent/music_agent.py
 ```
 
-- `--demo` — synthetic track + procedural cover, so the panel can be tested with
-  no media playing.
-- `--dump panel.png` — capture the panel's framebuffer at the end and render it
-  to a PNG (how this was verified without looking at the glass).
-- `--port COMx` — default is auto-detect by USB ID.
+Leave it running — it holds the serial port and feeds the panel. If it exits the
+panel shows `STALE` within 5 s instead of freezing silently.
 
-Requires Python **3.12** because `winsdk` has no wheels for 3.14. `uv` fetches it.
+| Flag | Effect |
+|---|---|
+| `--demo` | synthetic track + procedural cover; test the panel with nothing playing |
+| `--dump panel.png` | capture the panel framebuffer at the end |
+| `--dump-every 10` | rewrite that PNG every 10 s while running |
+| `--seconds 30` | stop after 30 s |
+| `--port` | serial port; default auto-detects the CP210x by USB ID |
+
+Requires Python **3.12** — `winsdk` has no wheels for 3.14. `uv` fetches it.
 
 ## How it works
 
 ```
-SMTC (Windows) --winsdk--> agent --Pillow dither--> serial 115200 --> ESP32 --> OLED
+SMTC (Windows) ──winsdk──► agent ──Pillow dither──► serial 115200 ──► ESP32 ──► OLED
 ```
 
-The agent polls the media session every 2 s and pushes state every 250 ms
-(`{"t","a","pos","dur","play","n"}`). The cover is dithered to a **512-byte**
-1-bit bitmap, sent as hex, and only when the track changes. The ESP does no
-decoding — it blits bytes straight into the SSD1306 framebuffer.
+- The agent polls the media session every 2 s and pushes state every 250 ms:
+  `{"t","a","pos","dur","play","n"}`.
+- Cover art is dithered (Floyd–Steinberg) to a **512-byte** 1-bit bitmap, sent as
+  hex, and only when the track changes.
+- The ESP decodes nothing: it blits those bytes straight into the SSD1306
+  framebuffer and draws text from an embedded 5×7 font.
 
-The 250 ms tick doubles as the button sampling window. Button (GPIO0):
-tap = play/pause, double tap = next, hold ≈1.5 s = previous; the panel sends
-`{"cmd":"next"}` back and the agent calls the matching SMTC method.
+Button commands travel the other way: the panel sends `{"cmd":"toggle"|"next"|"prev"}`
+and the agent calls the matching SMTC method — `try_toggle_play_pause_async`,
+`try_skip_next_async`, `try_skip_previous_async`.
+
+## Layout
+
+The left 64×64 is art. The right column is 64 px wide, i.e. **10 characters** at
+a 6 px advance with the 5×7 font (`font5x7.py`, 475 bytes for ASCII 32–126, from
+Adafruit-GFX glcdfont, BSD). Title wraps to 3 lines, artist to 2, and words
+longer than the column are hard-split rather than silently dropped.
+
+The built-in 8×8 font only fits 8 characters there and 8 rows — which is why the
+panel carries its own font.
 
 ## Firmware
-
-Text uses a 5×7 bitmap font (`font5x7.py`, 475 bytes for ASCII 32–126, from
-Adafruit-GFX glcdfont, BSD). The built-in 8×8 font only fits 8 characters in the
-64 px text column; 5×7 gives 10 characters and 8 rows.
 
 ```
 mpremote connect COM7 fs cp esp32/ssd1306.py :ssd1306.py
@@ -58,41 +84,53 @@ mpremote connect COM7 fs cp esp32/main.py    :main.py
 mpremote connect COM7 reset
 ```
 
+`main.py` runs at boot and blocks on `sys.stdin.readline()`, so the REPL stays
+attached — `mpremote connect COM7 repl` and Ctrl-C still work.
+
 ## Live clock and watchdog
 
 Windows reports playback position in coarse chunks (~4 s), so the board keeps its
-own clock: it anchors on each genuinely new position sample and advances
-`ticks_ms` in between, redrawing from a 1 Hz soft timer. Measured drift: **−103 ms
-over 10.1 s** (that's the 1 s truncation, not accumulation).
+own clock: it anchors on each **genuinely new** position sample and advances
+`ticks_ms` in between, redrawn from a 1 Hz soft timer. Measured drift: **−103 ms
+over 10.1 s** — that's the 1 s truncation, not accumulation.
 
-The same timer is the watchdog. If no packet arrives for 5 s the panel frames
-itself in a border, replaces the progress area with `STALE` and freezes the
-clock — so a dead agent is obvious instead of silently lying.
+The same timer is the watchdog: no packet for 5 s frames the panel in a border,
+swaps the progress area for `STALE`, and freezes the clock.
 
-`{"dump":1}` returns two lines: `POS <seconds>` (the exact clock value, for
-testing without OCR) and `BUF <framebuffer hex>`.
+`{"dump":1}` answers with `POS <seconds>` and `BUF <framebuffer hex>`, which is
+how everything here was verified without a camera.
 
-## Verified
+## Verified on hardware
 
-- demo mode: text + procedural cover, framebuffer dumped and inspected
-- live Spotify: `Lunar Dust` / `Aural Imbalance`, real cover dithered, progress advancing
-- long titles wrap across 3 lines instead of being clipped mid-word
+```
+  demo mode           text + procedural cover, framebuffer inspected
+  live Spotify        Chan Chan / Buena Vista — cover dithered, bar advancing
+  clock accuracy      1 -> 11 over 10.1 s wall  (-103 ms)
+  watchdog            one packet, then 9 s silence -> border + STALE, POS frozen at 10
+  live, no false trip no STALE while the agent runs
+  long titles         wrap to 3 lines instead of being clipped mid-word
+```
 
-- watchdog: one packet then 9 s of silence → border + `STALE`, clock frozen at `POS 10`
-- live: no `STALE` while the agent runs, position tracked to ~0.1 s per 10 s
-
-**Not verified:** the button (needs a physical press) and the "no media playing"
-branch (nothing idle during testing).
+**Not verified:** the button (needs a physical press) and the "nothing playing"
+branch — no idle moment during testing.
 
 ## Gotchas found while building this
 
-- **`winsdk` time values are `datetime.timedelta`, not WinRT `TimeSpan`** — no
-  `.duration`, use `.total_seconds()`.
-- **`DataReader.read_bytes()` is an out-parameter call in winsdk.** It returns
-  `None` and fills the bytearray you pass in; `read_bytes(n)` and
-  `read_buffer_async` both raise. The magic `89504e47` (PNG) is the tell that it worked.
+- **`winsdk` time values are `datetime.timedelta`**, not WinRT `TimeSpan`. No
+  `.duration` — use `.total_seconds()`.
+- **`DataReader.read_bytes()` is an out-parameter call.** It returns `None` and
+  fills the bytearray you pass; `read_bytes(n)` and `read_buffer_async` both
+  raise. The `89504e47` (PNG) magic is the tell that it worked.
 - **glcdfont is indexed by full ASCII**, including the 32 control glyphs. Indexing
-  from 32 makes every character draw the glyph 32 slots earlier — the whole panel
-  read `$ARK 3IDE` instead of `DARK SIDE`.
+  from 32 shifts every glyph 32 slots — the panel read `$ARK 3IDE` for
+  `DARK SIDE`.
 - **Opening the serial port resets the board**, so the agent sleeps 2.5 s before
   the first packet.
+- **Re-anchoring the clock on every packet double-counts time** — each sample
+  already contains the seconds being extrapolated through, so it ran ~1.5× fast.
+  Anchor on new samples only.
+- **The watchdog must key on packet arrival, not the extrapolation anchor** —
+  otherwise `STALE` appears while the agent is alive.
+- **A `NameError` inside the packet handler is swallowed by the loop's `try`**,
+  so the panel quietly stops updating. That's exactly the failure the watchdog
+  exists to make visible.
