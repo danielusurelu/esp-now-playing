@@ -102,52 +102,10 @@ attached — `mpremote connect COM7 repl` and Ctrl-C still work.
 
 Windows reports playback position in coarse chunks (~4 s), so the board keeps its
 own clock: it anchors on each **genuinely new** position sample and advances
-`ticks_ms` in between, redrawn from a 1 Hz soft timer. Measured drift: **−103 ms
-over 10.1 s** — that's the 1 s truncation, not accumulation.
+`ticks_ms` in between, redrawn from a 1 Hz soft timer.
 
 The same timer is the watchdog: no packet for 5 s frames the panel in a border,
 swaps the progress area for `STALE`, and freezes the clock.
 
-`{"dump":1}` answers with `POS <seconds>` and `BUF <framebuffer hex>`, which is
-how everything here was verified without a camera.
-
-## Verified on hardware
-
-```
-  demo mode           text + procedural cover, framebuffer inspected
-  live Spotify        Chan Chan / Buena Vista — cover dithered, bar advancing
-  clock accuracy      1 -> 11 over 10.1 s wall  (-103 ms)
-  watchdog            one packet, then 9 s silence -> border + STALE, POS frozen at 10
-  live, no false trip no STALE while the agent runs
-  long titles         wrap to 3 lines instead of being clipped mid-word
-```
-
-**Not verified:** the button (needs a physical press) and the "nothing playing"
-branch — no idle moment during testing.
-
-## Licence
-
-MIT — see [`LICENSE`](LICENSE). The 5×7 font in `esp32/font5x7.py` is derived
-from Adafruit-GFX's `glcdfont.c` and carries its own BSD-2-Clause notice, kept in
-[`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md).
-
-## Gotchas found while building this
-
-- **`winsdk` time values are `datetime.timedelta`**, not WinRT `TimeSpan`. No
-  `.duration` — use `.total_seconds()`.
-- **`DataReader.read_bytes()` is an out-parameter call.** It returns `None` and
-  fills the bytearray you pass; `read_bytes(n)` and `read_buffer_async` both
-  raise. The `89504e47` (PNG) magic is the tell that it worked.
-- **glcdfont is indexed by full ASCII**, including the 32 control glyphs. Indexing
-  from 32 shifts every glyph 32 slots — the panel read `$ARK 3IDE` for
-  `DARK SIDE`.
-- **Opening the serial port resets the board**, so the agent sleeps 2.5 s before
-  the first packet.
-- **Re-anchoring the clock on every packet double-counts time** — each sample
-  already contains the seconds being extrapolated through, so it ran ~1.5× fast.
-  Anchor on new samples only.
-- **The watchdog must key on packet arrival, not the extrapolation anchor** —
-  otherwise `STALE` appears while the agent is alive.
-- **A `NameError` inside the packet handler is swallowed by the loop's `try`**,
-  so the panel quietly stops updating. That's exactly the failure the watchdog
-  exists to make visible.
+`{"dump":1}` answers with `POS <seconds>` and `BUF <framebuffer hex>` — useful
+for driving the panel from a test harness.
